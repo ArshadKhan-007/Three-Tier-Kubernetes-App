@@ -146,6 +146,35 @@ jobs:
           ignore-unfixed: true
           severity: CRITICAL,HIGH
 
+  container-smoke:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    needs: [backend-ci, frontend-ci, trivy-fs]
+    strategy:
+      fail-fast: false
+      matrix:
+        component: [frontend, backend]
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Build image
+        env:
+          COMPONENT: ${{ matrix.component }}
+        run: docker build -t "task-manager-$COMPONENT:smoke" "./$COMPONENT"
+      - name: Verify non-root runtime user
+        env:
+          COMPONENT: ${{ matrix.component }}
+        run: |
+          uid=$(docker run --rm --entrypoint id "task-manager-$COMPONENT:smoke" -u)
+          test "$uid" -ne 0
+      - name: Verify frontend listens on port 80
+        if: matrix.component == 'frontend'
+        run: |
+          docker run -d --name frontend-smoke -p 127.0.0.1:18080:80 -e BACKEND_HOST=127.0.0.1 -e BACKEND_PORT=8000 task-manager-frontend:smoke
+          trap 'docker logs frontend-smoke; docker rm -f frontend-smoke' EXIT
+          curl --fail --retry 15 --retry-connrefused --retry-delay 1 http://127.0.0.1:18080/
+
   trivy-image:
     runs-on: ubuntu-latest
     needs: [sonar, trivy-fs]
