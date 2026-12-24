@@ -173,7 +173,7 @@ jobs:
         run: |
           docker run -d --name frontend-smoke -p 127.0.0.1:18080:80 -e BACKEND_HOST=127.0.0.1 -e BACKEND_PORT=8000 task-manager-frontend:smoke
           trap 'docker logs frontend-smoke; docker rm -f frontend-smoke' EXIT
-          curl --fail --retry 15 --retry-connrefused --retry-delay 1 http://127.0.0.1:18080/
+          curl --fail --silent --show-error --retry 20 --retry-all-errors --retry-connrefused --retry-delay 1 --retry-max-time 30 --max-time 3 http://127.0.0.1:18080/
 
   trivy-image:
     runs-on: ubuntu-latest
