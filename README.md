@@ -33,7 +33,7 @@ The app is a minimal task manager: add a task, view the list, delete a task. Tha
 - **Frontend** — React (Vite) SPA, built into static files and served by Nginx. Nginx also reverse-proxies `/api/*` to the backend so the browser only ever talks to one origin.
 - **Backend** — FastAPI, layered into `api / core / models / schemas`, talking to MySQL via SQLAlchemy + PyMySQL.
 - **Database** — MySQL 8, with schema created automatically on backend startup (`Base.metadata.create_all`). Runs as a **StatefulSet** with a headless Service, since a database is stateful workload and needs stable identity + per-pod storage — not a stateless `Deployment`.
-- **Runtime** — every tier has its own Dockerfile. `docker-compose.yml` runs all three locally; the `K8s/` manifests run the same three tiers as a real cluster workload (frontend/backend Deployments + Services, MySQL StatefulSet + headless Service, ConfigMap, Secret, and dynamically-provisioned per-pod storage via `volumeClaimTemplates`).
+- **Runtime** — every tier has its own Dockerfile. `docker-compose.yml` runs all three locally; the [GitOps repository](https://github.com/ArshadKhan-007/Three-Tier-Kubernetes-App-CD-) contains the `K8s/` manifests that run the same three tiers as a real cluster workload (frontend/backend Deployments + Services, MySQL StatefulSet + headless Service, ConfigMap, an externally supplied Secret, and per-pod storage via `volumeClaimTemplates`).
 
 ---
 
@@ -119,9 +119,7 @@ Delete follows the same path: `DELETE /api/v1/items/{id}` → 404 if the task do
 
 ```
 .
-├── K8s/
-│   ├── namespace.yml
-│   ├── backend/
+├── backend/
 │   │   ├── ConfigMap.yml
 │   │   ├── deployment.yml
 │   │   └── service.yml
@@ -167,7 +165,9 @@ Delete follows the same path: `DELETE /api/v1/items/{id}` → 404 if the task do
 └── README.md
 ```
 
-> ⚠️ Note the real casing: it's `K8s/`, not `k8s/`, and the manifests are `.yml`, not `.yaml`. Every `kubectl apply -f k8s/...` command floating around in older docs for this repo will fail on a case-sensitive filesystem — the commands below use the actual paths.
+The Kubernetes manifests now live in the separate public [Three-Tier-Kubernetes-App-CD- repository](https://github.com/ArshadKhan-007/Three-Tier-Kubernetes-App-CD-). Its `K8s/` directory contains the namespace, workload, service, ConfigMap and storage manifests. The credential-free Secret example is outside that directory in `examples/mysql-secret.yml`.
+
+> ⚠️ Note the real casing: it's `K8s/`, not `k8s/`, and the manifests are `.yml`, not `.yaml`. Run these commands from the root of the deployment repository; paths are case-sensitive.
 >
 > `K8s/mysql/pvc.yml` is gone — storage is now provisioned per-pod by the StatefulSet's `volumeClaimTemplates`, not a manually-written PVC. `pv.yml` is kept as a **static hostPath PV bound directly to `volumeClaimTemplates`** (`storageClassName: ""` on both sides) — this is a `kind`-specific choice for full control over where data lands on the host. On a real cluster (e.g. EKS with the EBS CSI driver), `pv.yml` would be deleted entirely and `volumeClaimTemplates` would reference the cloud provider's StorageClass for dynamic provisioning instead — writing a static PV by hand isn't the pattern there.
 
@@ -283,6 +283,15 @@ docker compose up --build
 
 ### Option B — Kubernetes with kind
 
+Clone the separate deployment repository and use its root for the Kubernetes commands below:
+
+```bash
+git clone https://github.com/ArshadKhan-007/Three-Tier-Kubernetes-App-CD-.git
+cd Three-Tier-Kubernetes-App-CD-
+```
+
+For a future Argo CD application, use the deployment repository URL above, path `K8s`, and directory recursion. The Secret must exist in the destination namespace before workloads are started; do not sync the example directory.
+
 `kind` does **not** expose NodePort services to your host by default — you need a cluster config with an explicit port mapping, or the app will deploy fine and still be unreachable.
 
 ```yaml
@@ -304,10 +313,17 @@ kind create cluster --name three-tier --config kind-config.yml
 kubectl cluster-info
 ```
 
+First apply the namespace. On a fresh cluster, copy `examples/mysql-secret.yml` to a file outside the Git checkout, set your real password locally, and apply that file. If `mysql-secret` already exists, preserve it unless you are deliberately rotating credentials; MySQL does not change an initialized database password simply because the Secret changes.
+
+```bash
+kubectl apply -f K8s/namespace.yml
+# For a new cluster only; prepare this file locally first:
+# kubectl apply -f /path/to/local-mysql-secret.yml
+```
+
 Deploy in order (mysql before backend, backend before frontend — nothing here waits on readiness across resources):
 
 ```
-kubectl apply -f K8s/namespace.yml
 kubectl apply -f K8s/mysql/
 kubectl apply -f K8s/backend/
 kubectl apply -f K8s/frontend/
@@ -339,10 +355,10 @@ kubectl port-forward svc/frontend-service 3000:80 -n task-manager
 | `DB_HOST`     | `localhost`    | MySQL host           |
 | `DB_PORT`     | `3306`         | MySQL port           |
 | `DB_USER`     | `xyz`          | MySQL user           |
-| `DB_PASSWORD` | `RtabcPass`    | MySQL password        |
+| `DB_PASSWORD` | set via env    | MySQL password        |
 | `DB_NAME`     | `task_manager` | MySQL database name  |
 
-In Kubernetes, `DB_HOST`/`DB_PORT` come from the `backend-config` ConfigMap, and `DB_PASSWORD`/`DB_NAME` come from the `mysql-secret` Secret. `DB_USER` is hardcoded to `root` directly in `K8s/backend/deployment.yml`.
+In Kubernetes, `DB_HOST`/`DB_PORT` come from the `backend-config` ConfigMap, and `DB_PASSWORD`/`DB_NAME` come from the `mysql-secret` Secret. `DB_USER` is set to `root` in the `backend-config` ConfigMap in the deployment repository. The database password is supplied separately using the cluster Secret, not stored in the new public repository.
 
 ---
 
@@ -367,7 +383,7 @@ kubectl logs -f mysql-0 -n task-manager
 kubectl exec -it deployment/backend -n task-manager -- /bin/bash
 kubectl exec -it mysql-0 -n task-manager -- mysql -u root -p
 
-# Tear down
+# Tear down (run from the deployment repository root)
 kubectl delete -f K8s/frontend/
 kubectl delete -f K8s/backend/
 kubectl delete -f K8s/mysql/
