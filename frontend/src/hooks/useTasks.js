@@ -8,21 +8,7 @@ import {
 
 const useTasks = () => {
   const [tasks, setTasks] = useState([]);
-  const [loading, setLoading] = useState(false);
-
-  const fetchTasks = async () => {
-    try {
-      setLoading(true);
-
-      const data = await getTasks();
-
-      setTasks(data);
-    } catch (error) {
-      console.error(error);
-    } finally {
-      setLoading(false);
-    }
-  };
+  const [loading, setLoading] = useState(true);
 
   const addTask = async (task) => {
     const createdTask = await createTask(task);
@@ -39,7 +25,22 @@ const useTasks = () => {
   };
 
   useEffect(() => {
-    fetchTasks();
+    let active = true;
+
+    getTasks()
+      .then((data) => {
+        if (active) setTasks(data);
+      })
+      .catch((error) => {
+        if (active) console.error(error);
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+
+    return () => {
+      active = false;
+    };
   }, []);
 
   return {
