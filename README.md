@@ -524,6 +524,22 @@ kubectl delete namespace monitoring
 
 ---
 
+
+## CI and GitOps image promotion
+
+The CI workflow in `.github/workflows/ci.yml` runs on pull requests to `main`, pushes to `main` (excluding documentation and monitoring screenshots), or manually. Pull requests run Gitleaks, backend/frontend lint and tests, and Trivy filesystem scanning without deployment credentials. Sonar, image publication and GitOps promotion run on `main` only. It gates deployment on Gitleaks, backend and frontend lint/test/coverage, Sonar Quality Gate, and Trivy filesystem and image scans. The Docker job loads and pushes the exact scanned images, tagged `frontend-<commit SHA>` and `backend-<commit SHA>`. Only after both pushes pass does CI update both deployments in a single commit in the separate [GitOps repo](https://github.com/ArshadKhan-007/Three-Tier-Kubernetes-App-CD-). Argo CD will be configured separately to watch `main:K8s` with directory recursion enabled.
+
+Create the SonarCloud project with organization `arshadkhan-007` and project key `ArshadKhan-007_Three-Tier-Kubernetes-App` (as configured in `sonar-project.properties`). Configure these in the application repository under **Settings → Secrets and variables → Actions** before running the workflow:
+
+| Kind | Name | Purpose |
+| --- | --- | --- |
+| Secret | `DOCKERHUB_TOKEN` | Docker Hub token with push access to `arshadkhan007/3-tier-application` |
+| Secret | `SONAR_TOKEN` | Token allowed to analyze this SonarCloud project |
+| Secret | `SONAR_HOST_URL` | `https://sonarcloud.io` |
+| Secret | `GITOPS_TOKEN` | Fine-grained GitHub token limited to the deployment repository, Contents read/write |
+
+The default workflow token cannot write into another repository. Do not commit a personal access token or database credentials. The backend tests use an isolated temporary SQLite database; they verify API behavior, not connectivity to a real MySQL server. The frontend tests cover task display, add/delete behavior, and API request handling. The GitOps update performs no Kubernetes or Argo CD operation itself.
+
 ## 📄 License
 
 No license file is currently included in this repository — treat it as **all rights reserved** by default until one is added. If the intent is for others to freely use/modify this (which is reasonable for a learning project), add an explicit `LICENSE` file (MIT is the standard low-friction choice for this kind of project).
