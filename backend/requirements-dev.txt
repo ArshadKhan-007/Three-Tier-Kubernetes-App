@@ -1,0 +1,5 @@
+-r requirements.txt
+pytest==8.4.2
+coverage==7.10.7
+httpx==0.28.1
+flake8==7.3.0
