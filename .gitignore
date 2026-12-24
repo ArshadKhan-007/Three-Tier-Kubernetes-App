@@ -69,3 +69,9 @@ coverage/
 # =========================
 *.pid
 ```
+
+# CI test and coverage output
+.coverage
+coverage.xml
+.pytest_cache/
+coverage/
