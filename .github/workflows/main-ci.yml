@@ -228,11 +228,23 @@ jobs:
           ref: main
           token: ${{ secrets.GITOPS_TOKEN }}
           path: gitops
-      - name: Update both deployment manifests
+      - name: Update both deployment manifests with yq
+        working-directory: gitops
         env:
-          COMMIT_SHA: ${{ github.sha }}
+          FRONTEND_IMAGE: ${{ env.IMAGE_REPOSITORY }}:frontend-${{ github.sha }}
+          BACKEND_IMAGE: ${{ env.IMAGE_REPOSITORY }}:backend-${{ github.sha }}
+        shell: bash
         run: |
-          python .github/scripts/update_gitops.py gitops "$IMAGE_REPOSITORY" "$COMMIT_SHA"
+          yq --version
+
+          # Validate both named containers and their current image repositories.
+          yq -e '([.spec.template.spec.containers[] | select(.name == "frontend")] | length) == 1' K8s/frontend/deployment.yml > /dev/null
+          yq -e '([.spec.template.spec.containers[] | select(.name == "backend")] | length) == 1' K8s/backend/deployment.yml > /dev/null
+          [[ "$(yq '.spec.template.spec.containers[] | select(.name == "frontend") | .image' K8s/frontend/deployment.yml)" == "$IMAGE_REPOSITORY:frontend-"* ]]
+          [[ "$(yq '.spec.template.spec.containers[] | select(.name == "backend") | .image' K8s/backend/deployment.yml)" == "$IMAGE_REPOSITORY:backend-"* ]]
+
+          yq -i '(.spec.template.spec.containers[] | select(.name == "frontend") | .image) = strenv(FRONTEND_IMAGE)' K8s/frontend/deployment.yml
+          yq -i '(.spec.template.spec.containers[] | select(.name == "backend") | .image) = strenv(BACKEND_IMAGE)' K8s/backend/deployment.yml
       - name: Commit and push both image updates together
         working-directory: gitops
         env:
