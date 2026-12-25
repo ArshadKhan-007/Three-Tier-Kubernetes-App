@@ -9,7 +9,10 @@ WORKDIR /app
 # Install dependencies
 COPY requirements.txt .
 
-RUN pip install --no-cache-dir -r requirements.txt
+# Remove unused build tooling, including vulnerable dependencies vendored by setuptools.
+RUN pip install --no-cache-dir -r requirements.txt \
+    && python -m pip uninstall -y setuptools wheel \
+    && python -m pip check
 
 # Run the application as a dedicated unprivileged user.
 RUN groupadd --system --gid 10001 app \

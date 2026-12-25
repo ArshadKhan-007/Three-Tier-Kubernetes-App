@@ -135,4 +135,11 @@ jobs:
           docker run -d --name frontend-smoke -p 127.0.0.1:18080:80 -e BACKEND_HOST=127.0.0.1 -e BACKEND_PORT=8000 task-manager-frontend:smoke
           trap 'docker logs frontend-smoke; docker rm -f frontend-smoke' EXIT
           curl --fail --silent --show-error --retry 20 --retry-all-errors --retry-connrefused --retry-delay 1 --retry-max-time 30 --max-time 3 http://127.0.0.1:18080/
-
+      - name: Trivy image scan
+        uses: aquasecurity/trivy-action@0.35.0
+        with:
+          image-ref: task-manager-${{ matrix.component }}:smoke
+          format: table
+          exit-code: '1'
+          ignore-unfixed: true
+          severity: CRITICAL,HIGH
