@@ -529,7 +529,7 @@ kubectl delete namespace monitoring
 
 The two CI workflows have separate responsibilities:
 
-- **[PR CI](.github/workflows/pr-ci.yml):** runs for pull requests to `main`. Checks Gitleaks, backend/frontend lint and tests, Trivy filesystem scanning, and builds both container images for smoke checks. No Sonar or Docker Hub credentials are needed, and no images are published.
+- **[PR CI](.github/workflows/pr-ci.yml):** runs for pull requests to `main`. Checks Gitleaks, backend/frontend lint and tests, Trivy filesystem scanning, and builds both container images for smoke checks and Trivy image scans. No Sonar or Docker Hub credentials are needed, and no images are published.
 - **[Main CI and GitOps Promotion](.github/workflows/main-ci.yml):** runs on pushes to `main` (excluding documentation and monitoring screenshots), or manually. Tests and security checks repeat; Sonar, image publication and GitOps promotion are restricted to `main`. The release is gated on Gitleaks, backend and frontend lint/test/coverage, Sonar Quality Gate, and Trivy filesystem and image scans. The Docker job loads and pushes the exact scanned images, tagged `frontend-<commit SHA>` and `backend-<commit SHA>`. Only after both pushes pass does CI update both deployments in a single commit in the separate [GitOps repo](https://github.com/ArshadKhan-007/Three-Tier-Kubernetes-App-CD-). Argo CD will be configured separately to watch `main:K8s` with directory recursion enabled.
 
 Create the SonarCloud project with organization `arshadkhan-007` and project key `ArshadKhan-007_Three-Tier-Kubernetes-App` (as configured in `sonar-project.properties`). Configure these in the application repository under **Settings → Secrets and variables → Actions** before running the workflow:
