@@ -13,7 +13,7 @@ A full-stack task manager built to demonstrate secure continuous integration and
 ```mermaid
 flowchart TD
     Dev([Developer]) --> PR[Pull request]
-    PR --> Check[PR CI: tests, scans and smoke checks]
+    PR --> Check[PR CI: tests and scans]
     Check --> Review[Review and merge to main]
     Review --> CI[Main CI: tests, scans and quality gate]
     CI --> Images[Build and scan both Docker images]
@@ -86,7 +86,6 @@ flowchart TD
 | Gitleaks secret detection | ✓ | ✓ |
 | Backend and frontend lint, tests, coverage | ✓ | ✓ |
 | Trivy filesystem scan | ✓ | ✓ |
-| Container smoke checks (non-root UID, frontend HTTP response) | ✓ | — |
 | SonarCloud Quality Gate | — | ✓ |
 | Build + Trivy image scanning (both components) | ✓ | ✓ |
 | Publish scanned images to Docker Hub | — | ✓ |
