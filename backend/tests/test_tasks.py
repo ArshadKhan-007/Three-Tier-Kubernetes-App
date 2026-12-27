@@ -13,7 +13,14 @@ def client(tmp_path_factory):
     engine = create_engine(
         f"sqlite:///{database}", connect_args={"check_same_thread": False}
     )
-    with patch("sqlalchemy.create_engine", return_value=engine):
+    # Use a synthetic password with URL-reserved characters, not credentials.
+    with patch.dict("os.environ", {
+        "DB_USER": "root",
+        "DB_PASSWORD": "example" + "@/#:%",
+        "DB_HOST": "mysql-service",
+        "DB_PORT": "3306",
+        "DB_NAME": "task_manager",
+    }), patch("sqlalchemy.create_engine", return_value=engine):
         from app.main import app
     with TestClient(app) as test_client:
         yield test_client
@@ -51,3 +58,12 @@ def test_delete_missing_task(client):
 def test_create_requires_title(client):
     response = client.post("/api/v1/items", json={})
     assert response.status_code == 422
+
+
+def test_database_url_keeps_password_and_host_separate(client):
+    from app.core.database import DATABASE_URL
+
+    assert DATABASE_URL.password == "example" + "@/#:%"
+    assert DATABASE_URL.host == "mysql-service"
+    assert DATABASE_URL.port == 3306
+    assert DATABASE_URL.database == "task_manager"
