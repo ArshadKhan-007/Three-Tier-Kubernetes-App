@@ -1,12 +1,12 @@
 # Three-tier Task Manager | CI & DevSecOps
 
-**React · FastAPI · MySQL · Docker · GitHub Actions · Kubernetes · Argo CD**
+**React · FastAPI · MySQL · Docker · GitHub Actions · Kubernetes · AWS EKS · Argo CD · EBS CSI**
 
 [![PR CI](https://github.com/ArshadKhan-007/Three-Tier-Kubernetes-App/actions/workflows/pr-ci.yml/badge.svg)](https://github.com/ArshadKhan-007/Three-Tier-Kubernetes-App/actions/workflows/pr-ci.yml) [![Main CI](https://github.com/ArshadKhan-007/Three-Tier-Kubernetes-App/actions/workflows/main-ci.yml/badge.svg?branch=main)](https://github.com/ArshadKhan-007/Three-Tier-Kubernetes-App/actions/workflows/main-ci.yml) [![Docker Hub](https://img.shields.io/badge/Docker%20Hub-Container%20images-2496ED?logo=docker&logoColor=white)](https://hub.docker.com/r/arshadkhan007/3-tier-application)
 
 A full-stack task manager built to demonstrate secure continuous integration and GitOps-based delivery. The application supports listing, creating and deleting tasks. This repository owns application code, tests, Docker images and CI; the separate deployment repository owns Kubernetes manifests.
 
-**[Deployment / CD repository ↗](https://github.com/ArshadKhan-007/Three-Tier-Kubernetes-App-CD-)** · **[Verified main pipeline ↗](https://github.com/ArshadKhan-007/Three-Tier-Kubernetes-App/actions/runs/51796007925)**
+**[Deployment / CD repository ↗](https://github.com/ArshadKhan-007/Three-Tier-Kubernetes-App-CD-)** · **[Verified main pipeline ↗](https://github.com/ArshadKhan-007/Three-Tier-Kubernetes-App/actions/runs/52065870847)**
 
 ## Architecture at a glance
 
@@ -20,18 +20,21 @@ flowchart TD
     Images --> Hub[(Docker Hub<br/>SHA-tagged images)]
     Hub --> YQ[yq: update both image references]
     YQ --> CD[GitOps repository<br/>K8s manifests on main]
-    CD --> Argo[Argo CD<br/>watch and reconcile]
-    Argo --> K8s[Kubernetes cluster<br/>frontend / backend / MySQL]
+    CD --> Kind[Argo CD on local kind]
+    CD --> EKS[Argo CD on Amazon EKS]
+    Kind --> K8s[Local Kubernetes workloads]
+    EKS --> Cloud[EKS workloads + encrypted EBS]
     Hub -.->|image pulls| K8s
+    Hub -.->|image pulls| Cloud
     classDef ci fill:#dbeafe,stroke:#2563eb,color:#172554;
     classDef release fill:#dcfce7,stroke:#16a34a,color:#14532d;
     classDef gitops fill:#ede9fe,stroke:#7c3aed,color:#3b0764;
     class PR,Check,Review,CI,Images ci;
     class Hub,YQ release;
-    class CD,Argo,K8s gitops;
+    class CD,Kind,EKS,K8s,Cloud gitops;
 ```
 
-Argo CD is configured separately to watch the manifest repository. GitHub Actions never needs direct access to the cluster. The current main CI run has successfully published both images and committed their new tags to the CD repository; the Argo CD reconciliation for that revision is not yet verified.
+Argo CD is configured separately to watch the manifest repository. GitHub Actions never needs direct access to either cluster. The main CI run published both images and promoted their tags. Argo CD synchronization was subsequently verified on local kind and Amazon EKS; the same deployment references are shared between environments.
 
 ## Technology stack
 
@@ -43,7 +46,8 @@ Argo CD is configured separately to watch the manifest repository. GitHub Action
 | Containerization | Docker, Docker Compose, non-root frontend and backend images |
 | CI / code quality | GitHub Actions, pytest, coverage.py, Flake8, Vitest, ESLint, SonarCloud |
 | Security | Gitleaks, Trivy filesystem and container image scans |
-| Release / GitOps | Docker Hub, yq v4, commit-SHA tags, Argo CD |
+| Release / GitOps | Docker Hub, yq v4, commit-SHA tags, Argo CD, Helm, Kustomize |
+| Cloud runtime | Amazon EKS, EC2 managed node group, EKS Pod Identity, EBS CSI, encrypted gp3 storage |
 | Observability (local demo) | Prometheus, Grafana, Loki, Promtail, Discord alerts |
 
 ## CI pipeline
@@ -108,7 +112,7 @@ containers:
     image: arshadkhan007/3-tier-application:frontend-<commit-sha>
 ```
 
-See the [successful promotion commit](https://github.com/ArshadKhan-007/Three-Tier-Kubernetes-App-CD-/commit/f2d19e25dfb65bedf9f6f6820d3d716bdf852ca0) for a real example.
+See the [successful promotion commit](https://github.com/ArshadKhan-007/Three-Tier-Kubernetes-App-CD-/commit/d573e9c9150cb17b6928aad2677db10800073abb) for a real example.
 
 ### GitHub Actions secrets
 
@@ -179,7 +183,7 @@ cp .env.example.db .env.db
 cp backend/.env.example backend/.env.backend
 ```
 
-Set `MYSQL_DATABASE=task_manager` and a unique `MYSQL_ROOT_PASSWORD` in `.env.db`. Set `DB_HOST=mysql`, `DB_PORT=3306`, `DB_USER=root`, `DB_NAME=task_manager`, and the same password as `DB_PASSWORD` in `backend/.env.backend`. These local env files are excluded from Git; use a password safe for the current database URL format.
+Set `MYSQL_DATABASE=task_manager` and a unique `MYSQL_ROOT_PASSWORD` in `.env.db`. Set `DB_HOST=mysql`, `DB_PORT=3306`, `DB_USER=root`, `DB_NAME=task_manager`, and the same password as `DB_PASSWORD` in `backend/.env.backend`. These local env files are excluded from Git. The database connection uses SQLAlchemy URL construction to handle special characters safely.
 
 ```bash
 docker compose up --build -d
@@ -216,7 +220,24 @@ Backend unit tests use SQLite to isolate API behavior; they do not validate real
 
 ## Kubernetes deployment
 
-The [CD repository](https://github.com/ArshadKhan-007/Three-Tier-Kubernetes-App-CD-) contains the namespace, services, deployments, MySQL StatefulSet, ConfigMap and storage manifests, along with instructions to supply the database Secret and configure Argo CD. The deployment target is a local kind cluster; no cloud infrastructure is required by this repository.
+The [CD repository](https://github.com/ArshadKhan-007/Three-Tier-Kubernetes-App-CD-) contains shared Kubernetes manifests and distinct GitOps entry points for local kind and AWS EKS. Application CI updates the same two image references, so neither environment requires duplicate image promotions.
+
+| Environment | GitOps source | Database storage | Access |
+| --- | --- | --- | --- |
+| Local kind | Direct `K8s/` directory sync | Local `standard` / hostPath | NodePort or port-forward |
+| AWS EKS | Root Kustomize + separate Argo CD Application | Encrypted gp3 EBS via EBS CSI | Local port-forward |
+
+### Verified Amazon EKS deployment
+
+On December 28, 2026, the app was deployed to Amazon EKS in `us-east-1` (Kubernetes 1.37), using one managed On-Demand `t3.large` worker, Argo CD installed with Helm, EKS Pod Identity for the storage driver, and dynamically provisioned encrypted gp3 storage for the MySQL StatefulSet.
+
+![EKS Argo CD Healthy and Synced with frontend, backend and MySQL](https://raw.githubusercontent.com/ArshadKhan-007/Three-Tier-Kubernetes-App-CD-/main/docs/images/eks-argocd-healthy.png)
+
+Argo CD v3.6.7 reported **Healthy / Synced** at the EKS configuration revision, with two frontend pods, one backend pod, MySQL, its PVC and gp3 StorageClass. The task manager was accessed from the laptop through a Kubernetes port-forward.
+
+![Task Manager running on EKS](https://raw.githubusercontent.com/ArshadKhan-007/Three-Tier-Kubernetes-App-CD-/main/docs/images/eks-task-manager.png)
+
+[View all AWS console screenshots, deployment proof, manifests and reproducible setup in the CD repository](https://github.com/ArshadKhan-007/Three-Tier-Kubernetes-App-CD-#live-deployment-proof). The lab used console-provisioned infrastructure, not Terraform; no public ALB or production HA is claimed.
 
 ## Observability demo
 
@@ -252,9 +273,9 @@ The screenshots document a previous local demo (Promtail is a legacy log collect
 
 ## Scope and verification
 
-- Verified: the [main CI run](https://github.com/ArshadKhan-007/Three-Tier-Kubernetes-App/actions/runs/51796007925) passed all 10 jobs, including quality gate, image scans, Docker Hub publication and the yq manifest update.
-- Out of scope for CI: cluster reconciliation, live MySQL integration, and application-level authorization; see the CD repository for deployment verification.
-- Production adaptations: replace hostPath storage with cloud CSI or a managed database, use a dedicated least-privilege database account, remove credential fallbacks, manage Secrets externally, and add authenticated access and application metrics.
+- Verified: the [main CI run](https://github.com/ArshadKhan-007/Three-Tier-Kubernetes-App/actions/runs/52065870847) passed all 10 jobs, including quality gate, image scans, Docker Hub publication and the yq manifest update.
+- Verified deployment: local kind and Amazon EKS reconciled successfully through Argo CD; the EKS app was accessed through port-forwarding, with tasks visible. See the CD repository for evidence. Live cluster reconciliation is not a CI test.
+- EKS uses cloud CSI storage rather than kind hostPath. Production adaptations include a multi-AZ architecture, private networking, a dedicated least-privilege database account or managed RDS, external secret management, public ingress with TLS, application authorization and production observability.
 
 ## License
 
