@@ -237,7 +237,7 @@ Argo CD v3.6.7 reported **Healthy / Synced** at the EKS configuration revision, 
 
 ![Task Manager running on EKS](https://raw.githubusercontent.com/ArshadKhan-007/Three-Tier-Kubernetes-App-CD-/main/docs/images/eks-task-manager.png)
 
-[View all AWS console screenshots, deployment proof, manifests and reproducible setup in the CD repository](https://github.com/ArshadKhan-007/Three-Tier-Kubernetes-App-CD-#live-deployment-proof). The lab used console-provisioned infrastructure, not Terraform; no public ALB or production HA is claimed.
+[View all AWS console screenshots, deployment proof, manifests and reproducible setup in the CD repository](https://github.com/ArshadKhan-007/Three-Tier-Kubernetes-App-CD-#live-deployment-proof). The lab used console-provisioned infrastructure, not Terraform; no public ALB or production HA is claimed. Cluster administration used a named AWS CLI profile with temporary console-login credentials, verified with AWS STS, then kubeconfig authentication; see the [CD authentication setup](https://github.com/ArshadKhan-007/Three-Tier-Kubernetes-App-CD-#aws-cli-authentication-short-lived-credentials).
 
 ## Observability demo
 
